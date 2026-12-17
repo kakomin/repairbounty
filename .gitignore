@@ -1,0 +1,5 @@
+.venv/
+testnet_keys.json
+server.log
+__pycache__/
+.DS_Store

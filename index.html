@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RepairBounty — pay only when the misconception is fixed</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0b1020;color:#e8ecf8;margin:0;padding:24px}
+.wrap{max-width:760px;margin:auto}h1{font-size:28px;margin:0 0 4px}.sub{color:#9fb0d8;margin-bottom:18px}
+.card{background:#151c36;border:1px solid #26325e;border-radius:14px;padding:20px;margin:14px 0}
+button{background:#2f6bff;color:#fff;border:0;border-radius:10px;padding:12px 18px;font-size:16px;cursor:pointer}
+button:disabled{opacity:.5}.opt{display:block;width:100%;text-align:left;background:#1c2650;margin:8px 0}
+.opt:hover{background:#243268}.badge{display:inline-block;background:#3a2b00;color:#ffd166;border-radius:6px;padding:2px 8px;font-size:13px}
+a{color:#7db4ff;word-break:break-all}.row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.mono{font-family:ui-monospace,monospace;font-size:13px;color:#9fb0d8}.ok{color:#5eeaa0}.bad{color:#ff8f8f}
+#status{min-height:24px}
+</style></head><body><div class="wrap">
+<h1>RepairBounty</h1>
+<div class="sub">A misconception bounty on Stellar <b>testnet</b>: lock 5 XLM, take the 60-second repair,
+prove it on a transfer question — correct releases the bounty to the tutor, wrong refunds you.
+Every step is a verifiable transaction.</div>
+
+<div class="card"><div class="row">
+<div>Learner<br><span class="mono" id="bal-learner">…</span></div>
+<div>Escrow<br><span class="mono" id="bal-escrow">…</span></div>
+<div>Tutor<br><span class="mono" id="bal-tutor">…</span></div>
+</div><div id="status" class="mono"></div></div>
+
+<div class="card" id="stage"></div>
+<div class="card"><b>On-chain receipts</b><div id="receipts" class="mono">none yet this session</div></div>
+</div>
+<script>
+const QS=[{id:"heavy-falls-faster",label:"Physics · falling objects",
+ diag:{q:"A 10 kg ball and a 1 kg ball are dropped from the same height (no air resistance). Which lands first?",
+  opts:[["The 10 kg ball — heavier things fall faster","heavy-falls-faster"],["They land together",null],["The 1 kg ball — lighter things float down faster","light-falls-faster"]]},
+ repair:"<b>60-second repair:</b> gravity pulls the 10 kg ball 10× harder — but it also has 10× the inertia resisting acceleration. Force and mass scale together, so acceleration is identical: g for both. Galileo's thought experiment: tie the balls together — if heavy fell faster, the light ball would drag the heavy one back, yet the combined heavier object should fall fastest. Contradiction. They fall together.",
+ transfer:{q:"On the Moon (no air), an astronaut drops a hammer and a feather. What happens?",
+  opts:[["The hammer lands first",false],["They land together",true],["The feather drifts and never lands",false]]}},
+{id:"bigger-denominator-bigger",label:"Math · fractions",
+ diag:{q:"Which is larger: 1/4 or 1/3?",
+  opts:[["1/4 — 4 is bigger than 3","bigger-denominator-bigger"],["1/3",null],["They are equal — both are one piece","one-piece-equal"]]},
+ repair:"<b>60-second repair:</b> the denominator says how many equal pieces the whole was cut into, not how big your piece is. Cut a pizza into 4 and each slice shrinks; cut it into 3 and each slice is bigger. More cuts, smaller piece — so 1/3 &gt; 1/4. The bottom number counts the cuts, and it works backwards from what whole-number instincts expect.",
+ transfer:{q:"Two identical cakes: Ana gets 1/5 of one, Ben gets 1/4 of the other. Who gets more cake?",
+  opts:[["Ana — 5 is bigger than 4",false],["Ben — fewer cuts means a bigger piece",true],["The same — both get one piece",false]]}}];
+let Q=QS[0],stage=document.getElementById('stage'),receipts=[];
+async function api(path,body){let r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});return r.json()}
+function setBal(b){for(let k of['learner','escrow','tutor'])document.getElementById('bal-'+k).textContent=Number(b[k]).toFixed(2)+' XLM'}
+function receipt(label,d){receipts.push(label+': <a target="_blank" href="'+d.explorer+'">'+d.tx.slice(0,16)+'…</a>');
+ document.getElementById('receipts').innerHTML=receipts.join('<br>');setBal(d.balances)}
+async function refresh(){let s=await (await fetch('/api/state')).json();setBal(s.balances)}
+function showChooser(){stage.innerHTML='<span class="badge">Pick a misconception to repair</span>'+
+ QS.map((x,i)=>'<button class="opt" onclick="pick('+i+')">'+x.label+'</button>').join('')+
+ '<p class="mono">Same escrow engine, different subject — the diagnosis names the misconception, the bounty only pays when the fix transfers.</p>'}
+function pick(i){Q=QS[i];showDiag()}
+function showDiag(){stage.innerHTML='<span class="badge">Step 1 · Diagnose</span><h3>'+Q.diag.q+'</h3>'+
+ Q.diag.opts.map((o,i)=>'<button class="opt" onclick="diag('+i+')">'+o[0]+'</button>').join('')}
+async function diag(i){let tag=Q.diag.opts[i][1];
+ if(!tag){stage.innerHTML='<h3 class="ok">No misconception detected.</h3><p>You already know this one — no bounty needed.</p><button onclick="showDiag()">Try again (pick the tempting wrong answer to see the bounty flow)</button>';return}
+ stage.innerHTML='<span class="badge">Misconception found: '+tag+'</span><h3>Lock the bounty</h3>'+
+ '<p>5 testnet XLM moves from learner to escrow now. It is released to the tutor only if you pass the transfer question after the repair; otherwise it is refunded.</p>'+
+ '<button id="lock" onclick="lock()">Lock 5 XLM in escrow</button>'}
+async function lock(){let b=document.getElementById('lock');b.disabled=true;b.textContent='Locking on testnet…';
+ let d=await api('/api/lock',{misconception_id:Q.id});receipt('LOCK',d);
+ stage.innerHTML='<span class="badge">Step 2 · Repair</span><p>'+Q.repair+'</p><button onclick="showTransfer()">I\'ve got it — transfer question</button>'}
+function showTransfer(){stage.innerHTML='<span class="badge">Step 3 · Prove it</span><h3>'+Q.transfer.q+'</h3>'+
+ Q.transfer.opts.map((o,i)=>'<button class="opt" onclick="settle('+i+')">'+o[0]+'</button>').join('')}
+async function settle(i){let correct=Q.transfer.opts[i][1];
+ stage.innerHTML='<p>Settling on testnet…</p>';
+ let d=await api('/api/settle',{misconception_id:Q.id,correct});receipt(correct?'RELEASE':'REFUND',d);
+ stage.innerHTML=correct?'<h3 class="ok">Misconception repaired — bounty released to the tutor.</h3><p>The tutor earned it only because the fix transferred to a new situation. That is the whole point of RepairBounty.</p><button onclick="showChooser()">Repair another misconception</button>'
+ :'<h3 class="bad">Not repaired yet — bounty refunded to the learner.</h3><p>No learning, no payment. The escrow protected the learner automatically.</p><button onclick="showChooser()">Try another misconception</button>'}
+refresh();showChooser();
+</script></body></html>
